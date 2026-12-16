@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- The repository test of an entity whose first unique string field is optional, such as `StoragePath *string` with `unique`, no longer fails to compile with `cannot use &created.StoragePath (value of type **string) as *string value`. Its input fixture now gives that field a value, so the CRUD test still finds the row by it. `repository_gen_test.go` is regenerated on the next build.
+
 ## [0.8.1] - 2026-11-08
 
 ### Changed

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -15,8 +16,26 @@ func noteSpec(marker string) string {
 	return "//go:build ignore\n\npackage specs\n\ntype Note struct {\n" + tag + "\tID   int64  `gen:\"pk,auto\"`\n\tText string `gen:\"required\"`\n}\n"
 }
 
+// uuidSpec is a spec file that imports uuid, with its struct tags quoted with
+// ' instead of a backtick.
+func uuidSpec(body string) string {
+	return "//go:build ignore\n\npackage specs\n\nimport \"github.com/google/uuid\"\n\n" + strings.ReplaceAll(body, "'", "`")
+}
+
+// referenceSpecs combine optional, unique and omitted fields with references
+// in ways the golden projects do not.
+var referenceSpecs = map[string]string{
+	"files.go": uuidSpec(`type File struct {
+	ID          uuid.UUID 'gen:"pk,auto"'
+	Name        string    'gen:"required,notempty,max=120"'
+	StoragePath *string   'gen:"max=500,unique"'
+}
+`),
+}
+
 // The golden projects all have routes that write; these are the projects at
-// the other end, which the wiring must not assume anything about.
+// the other end, which the wiring must not assume anything about, and
+// combinations of markers that the golden projects leave out.
 func TestEndToEndSmallProjects(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the end-to-end test downloads modules and builds generated projects")
@@ -26,24 +45,27 @@ func TestEndToEndSmallProjects(t *testing.T) {
 	}
 	bin := buildTool(t)
 	projects := []struct {
-		name string
-		spec string
-		args []string
+		name  string
+		specs map[string]string
+		args  []string
 	}{
 		{name: "no-specs"},
 		{name: "no-specs-minimal", args: []string{"--minimal"}},
-		{name: "noroutes", spec: noteSpec("noroutes")},
-		{name: "readonly", spec: noteSpec("readonly")},
-		{name: "routes", spec: noteSpec("")},
+		{name: "noroutes", specs: map[string]string{"notes.go": noteSpec("noroutes")}},
+		{name: "readonly", specs: map[string]string{"notes.go": noteSpec("readonly")}},
+		{name: "routes", specs: map[string]string{"notes.go": noteSpec("")}},
+		{name: "references", specs: referenceSpecs},
 	}
 	for _, p := range projects {
 		t.Run(p.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if p.spec != "" {
+			if len(p.specs) > 0 {
 				if err := os.MkdirAll(filepath.Join(dir, "specs"), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(dir, "specs", "notes.go"), []byte(p.spec), 0o644); err != nil {
+			}
+			for name, spec := range p.specs {
+				if err := os.WriteFile(filepath.Join(dir, "specs", name), []byte(spec), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}

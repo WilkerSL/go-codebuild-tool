@@ -401,6 +401,14 @@ func buildTestPlan(dv *domainView, d dialect.Dialect, m *schema.Model) {
 		return "fixture" + x.Name + "(t, ctx, db, " + owner + ")"
 	}
 	rows.owner = func() string { return ownerFixture }
+	// The CRUD test lists by a unique string field. Input fixtures leave
+	// optional fields unset, so an optional one gets a value of its own below.
+	for _, fv := range dv.Fields {
+		if f := fv.F; f.Unique && f.Filterable() && f.Kind == schema.KindString && (!f.Nullable || (f.Ref == nil && len(f.Enum) == 0 && f.InCreate())) {
+			dv.ListFilterField = fv
+			break
+		}
+	}
 	imports := map[string]bool{}
 	for _, x := range order {
 		h := &helperView{
@@ -433,6 +441,8 @@ func buildTestPlan(dv *domainView, d dialect.Dialect, m *schema.Model) {
 				}
 				h.Parents = append(h.Parents, parentRef{Var: v, Call: call(parent, owner)})
 				h.Fields = append(h.Fields, fmt.Sprintf("%s: %s.%s,", f.Name, v, parent.PK().Name))
+			case f.Nullable && dv.ListFilterField != nil && f == dv.ListFilterField.F:
+				h.Fields = append(h.Fields, fmt.Sprintf("%s: %s,", f.InputName(), wrapNullable(f, validValue(f, h.Qualifier, true))))
 			case f.Ref != nil || f.Nullable:
 			default:
 				h.Fields = append(h.Fields, fmt.Sprintf("%s: %s,", f.InputName(), validValue(f, h.Qualifier, f.Unique || f.PK)))
@@ -476,9 +486,6 @@ func buildTestPlan(dv *domainView, d dialect.Dialect, m *schema.Model) {
 		}
 		if dv.MissingRefField == nil && f.Ref != nil && !f.Nullable && f.InCreate() && !f.External(e) {
 			dv.MissingRefField = fv
-		}
-		if dv.ListFilterField == nil && f.Unique && f.Filterable() && f.Kind == schema.KindString {
-			dv.ListFilterField = fv
 		}
 	}
 	dv.MissingRefNamed = dv.Dialect.NamedFKErrors || len(e.BelongsTo()) == 1

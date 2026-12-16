@@ -171,7 +171,7 @@ func TestRepositoryCRUD(t *testing.T) {
 		t.Fatalf("get with another owner: %v", err)
 	}
 {{- end}}
-	page, err := repo.List(ctx, {{.TestOwnerArg}}{{.Package}}.ListParams{Limit: 10{{if .ListFilterField}}, {{.ListFilterField.Name}}: &created.{{.ListFilterField.Name}}{{end}}})
+	page, err := repo.List(ctx, {{.TestOwnerArg}}{{.Package}}.ListParams{Limit: 10{{if .ListFilterField}}, {{.ListFilterField.Name}}: {{if not .ListFilterField.F.Nullable}}&{{end}}created.{{.ListFilterField.Name}}{{end}}})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
