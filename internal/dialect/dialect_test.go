@@ -232,6 +232,46 @@ func TestPlaceholderReuse(t *testing.T) {
 	}
 }
 
+func TestSoftDeleteKeepsSetNullReferences(t *testing.T) {
+	sources, err := spec.LoadDir(filepath.Join(repoRoot(t), "testdata"), "specs/secure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := parse(t, replaceSource(sources, "specs/secure/comments.go", `//go:build ignore
+
+package specs
+
+import "github.com/google/uuid"
+
+type Comment struct {
+	ID      int64      `+"`gen:\"pk,auto\"`"+`
+	OwnerID uuid.UUID  `+"`gen:\"rel=belongs_to:User,ondelete=cascade,owner\"`"+`
+	NoteID  *uuid.UUID `+"`gen:\"rel=belongs_to:Note,ondelete=setnull\"`"+`
+}
+`))
+	if rules := SoftDeleteRules(Postgres{}, model, model.Entity("Note")); len(rules) != 0 {
+		t.Errorf("the soft delete of a note runs %+v; the comments must keep their reference", rules)
+	}
+	comment := model.Entity("Comment")
+	kinds := func(q Query) string {
+		var out []string
+		for _, a := range q.Args {
+			out = append(out, string(a.Kind))
+		}
+		return strings.Join(out, " ")
+	}
+	pg := KeptReferenceQuery(Postgres{}, comment, comment.Field("NoteID"), true)
+	want := "SELECT 1\nFROM \"notes\"\nWHERE \"id\" = $1 AND ((\"owner_id\" = $2 AND \"deleted_at\" IS NULL AND EXISTS (SELECT 1 FROM \"users\" WHERE \"users\".\"id\" = \"notes\".\"owner_id\" AND \"users\".\"deleted_at\" IS NULL))" +
+		" OR EXISTS (SELECT 1 FROM \"comments\" WHERE \"comments\".\"id\" = $3 AND \"comments\".\"note_id\" = $1 AND \"comments\".\"owner_id\" = $2 AND EXISTS (SELECT 1 FROM \"users\" WHERE \"users\".\"id\" = \"comments\".\"owner_id\" AND \"users\".\"deleted_at\" IS NULL)))"
+	if pg.SQL != want || kinds(pg) != "source owner id" {
+		t.Errorf("postgres kept reference query = %s\nargs %s", pg.SQL, kinds(pg))
+	}
+	my := KeptReferenceQuery(MySQL{}, comment, comment.Field("NoteID"), true)
+	if got := kinds(my); got != "source owner id source owner" {
+		t.Errorf("mysql kept reference query args = %s, want them in the order of the placeholders:\n%s", got, my.SQL)
+	}
+}
+
 func TestConstraintName(t *testing.T) {
 	if got := schema.ConstraintName("ux", "users", "email"); got != "ux_users_email" {
 		t.Errorf("ConstraintName = %s", got)

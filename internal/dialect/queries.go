@@ -311,13 +311,46 @@ func LiveReferenceQuery(d Dialect, target *schema.Entity) Query {
 	return b.query("SELECT 1\nFROM " + d.Quote(target.Table) + "\nWHERE " + cond)
 }
 
-type DeleteRule struct {
-	Restrict bool
-	Child    *schema.Entity
-	Field    *schema.Field
-	Query    Query
+// KeptReferenceQuery checks the reference f of e on update. Its target must
+// pass the check of a create (OwnedReferenceQuery when owned,
+// LiveReferenceQuery otherwise) unless the row being updated already
+// references it: a soft delete leaves ondelete=setnull references in place,
+// and the rows that hold one stay updatable without clearing it.
+func KeptReferenceQuery(d Dialect, e *schema.Entity, f *schema.Field, owned bool) Query {
+	target := f.Ref.Target
+	pk := target.PK()
+	b := newBuilder(d)
+	cond := d.Quote(pk.Column) + " = " + b.param("source", Arg{Kind: ArgSourceID, Field: pk})
+	var live []string
+	if owned {
+		live = ownerCondition(b, target, false)
+	}
+	live = append(live, Visible(d, target, false)...)
+	check := strings.Join(live, " AND ")
+	if len(live) > 1 {
+		check = "(" + check + ")"
+	}
+	kept := []string{
+		columnRef(d, e.Table, e.PK().Column, true) + " = " + b.param("id", Arg{Kind: ArgID, Field: e.PK()}),
+		columnRef(d, e.Table, f.Column, true) + " = " + b.param("source", Arg{Kind: ArgSourceID, Field: pk}),
+	}
+	kept = append(kept, ownerCondition(b, e, true)...)
+	kept = append(kept, Visible(d, e, true)...)
+	cond += " AND (" + check + " OR EXISTS (SELECT 1 FROM " + d.Quote(e.Table) + " WHERE " + strings.Join(kept, " AND ") + "))"
+	return b.query("SELECT 1\nFROM " + d.Quote(target.Table) + "\nWHERE " + cond)
 }
 
+type DeleteRule struct {
+	Child *schema.Entity
+	Field *schema.Field
+	Query Query
+}
+
+// SoftDeleteRules are the checks that the soft delete of e runs for the
+// foreign keys pointing at it: a count of the live rows that ondelete=restrict
+// protects. A soft-deleted row still exists, so ondelete=setnull references
+// keep their value until the row is really deleted, and Visible hides the rows
+// that ondelete=cascade would remove.
 func SoftDeleteRules(d Dialect, m *schema.Model, e *schema.Entity) []DeleteRule {
 	if !e.SoftDelete {
 		return nil
@@ -325,21 +358,15 @@ func SoftDeleteRules(d Dialect, m *schema.Model, e *schema.Entity) []DeleteRule 
 	var rules []DeleteRule
 	for _, child := range m.Entities {
 		for _, f := range child.Fields {
-			if f.Ref == nil || f.Ref.Entity != e.Name || f.External(child) {
+			if f.Ref == nil || f.Ref.Entity != e.Name || f.External(child) || f.Ref.OnDelete != schema.OnDeleteRestrict {
 				continue
 			}
 			b := newBuilder(d)
-			switch f.Ref.OnDelete {
-			case schema.OnDeleteRestrict:
-				cond := d.Quote(f.Column) + " = " + b.param("id", Arg{Kind: ArgID, Field: e.PK()})
-				for _, c := range Visible(d, child, false) {
-					cond += " AND " + c
-				}
-				rules = append(rules, DeleteRule{Restrict: true, Child: child, Field: f, Query: b.query("SELECT COUNT(*)\nFROM " + d.Quote(child.Table) + "\nWHERE " + cond)})
-			case schema.OnDeleteSetNull:
-				sql := "UPDATE " + d.Quote(child.Table) + "\nSET " + d.Quote(f.Column) + " = NULL\nWHERE " + d.Quote(f.Column) + " = " + b.param("id", Arg{Kind: ArgID, Field: e.PK()})
-				rules = append(rules, DeleteRule{Child: child, Field: f, Query: b.query(sql)})
+			cond := d.Quote(f.Column) + " = " + b.param("id", Arg{Kind: ArgID, Field: e.PK()})
+			for _, c := range Visible(d, child, false) {
+				cond += " AND " + c
 			}
+			rules = append(rules, DeleteRule{Child: child, Field: f, Query: b.query("SELECT COUNT(*)\nFROM " + d.Quote(child.Table) + "\nWHERE " + cond)})
 		}
 	}
 	return rules

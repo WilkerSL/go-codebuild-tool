@@ -137,7 +137,7 @@ func (s *GRPCServer) Create(ctx context.Context, req *{{$g.Alias}}.{{$g.Create.R
 		if err != nil {
 			return nil, s.fail(ctx, err)
 		}
-		{{- template "remoteChecks" $g.Checks}}
+		{{- template "remoteChecks" $g.CreateChecks}}
 		item, err := s.svc.Create(ctx, {{$g.Create.Owner}}in)
 		if err != nil {
 			return nil, s.fail(ctx, err)
@@ -162,7 +162,7 @@ func (s *GRPCServer) Update(ctx context.Context, req *{{$g.Alias}}.{{$g.Update.R
 	if err != nil {
 		return nil, s.fail(ctx, err)
 	}
-	{{- template "remoteChecks" $g.Checks}}
+	{{- template "remoteChecks" $g.UpdateChecks}}
 	item, err := s.svc.Update(ctx, {{$g.Update.Owner}}id, in)
 	if err != nil {
 		return nil, s.fail(ctx, err)
@@ -189,7 +189,7 @@ func (s *GRPCServer) Patch(ctx context.Context, req *{{$g.Alias}}.{{$g.Patch.Req
 	if err := validation.Merge(errs.Err(), r.patch(&in, members), in.Validate()); err != nil {
 		return nil, s.fail(ctx, err)
 	}
-	{{- template "remoteChecks" $g.Checks}}
+	{{- template "remoteChecks" $g.UpdateChecks}}
 	item, err := s.svc.Update(ctx, {{$g.Patch.Owner}}id, in)
 	if err != nil {
 		return nil, s.fail(ctx, err)

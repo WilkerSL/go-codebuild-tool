@@ -66,7 +66,7 @@ func (r *Repository) List(ctx context.Context, {{.OwnerParam}}p ListParams) (Pag
 {{- if not .ReadOnly}}
 
 func (r *Repository) Create(ctx context.Context, {{.OwnerParam}}in CreateInput) ({{.Name}}, error) {
-{{- template "refChecks" .}}
+{{- template "refChecks" .CreateRefChecks}}
 {{- if .IsAuth}}
 	passwordHash, err := auth.HashPassword(in.{{.Auth.Password.Input}})
 	if err != nil {
@@ -124,7 +124,7 @@ func (r *Repository) Create(ctx context.Context, {{.OwnerParam}}in CreateInput) 
 {{- if .HasUpdate}}
 
 func (r *Repository) Update(ctx context.Context, {{.OwnerParam}}id {{.PK.BaseType}}, in UpdateInput) ({{.Name}}, error) {
-{{- template "refChecks" .}}
+{{- template "refChecks" .UpdateRefChecks}}
 {{- if .Dialect.SelectAfter}}
 	var item {{.Name}}
 	if err := database.Atomic(ctx, r.db, func(db database.DBTX) error {
@@ -171,20 +171,13 @@ func (r *Repository) Delete(ctx context.Context, {{.OwnerParam}}id {{.PK.BaseTyp
 			return err
 		}
 {{- range .DeleteRules}}
-{{- if .Restrict}}
 		if err := repo.referenced(ctx, {{.Const}}, {{.Args}}); err != nil {
 			return err
 		}
-{{- else}}
-		if _, err := db.ExecContext(ctx, {{.Const}}, {{.Args}}); err != nil {
-			return fmt.Errorf("delete {{$.Noun}}: %w", err)
-		}
-{{- end}}
 {{- end}}
 		return repo.delete(ctx, {{.OwnerArg}}id)
 	})
 }
-{{- if .HasRestrict}}
 
 func (r *Repository) referenced(ctx context.Context, query string, args ...any) error {
 	var n int64
@@ -196,7 +189,6 @@ func (r *Repository) referenced(ctx context.Context, query string, args ...any) 
 	}
 	return nil
 }
-{{- end}}
 
 func (r *Repository) delete(ctx context.Context, {{.OwnerParam}}id {{.PK.BaseType}}) error {
 {{- end}}
@@ -263,7 +255,7 @@ func (r *Repository) {{.UnlinkMethod}}(ctx context.Context, {{.OwnerParam}}{{.So
 {{- end}}
 {{- end}}
 
-{{if .RefChecks}}
+{{if or .CreateRefChecks.Checks .UpdateRefChecks.Checks}}
 func (r *Repository) reference(ctx context.Context, query, field string, args ...any) error {
 	err := r.exists(ctx, query, args...)
 	if errors.Is(err, database.ErrNotFound) {
@@ -387,16 +379,16 @@ func notNullField(ce *database.ConstraintError) string {
 }
 {{- end}}
 {{- define "refChecks"}}
-{{- range .RefChecks}}
+{{- range .Checks}}
 {{- if .Field.F.Nullable}}
 	if in.{{.Field.Name}} != nil {
 		if err := r.reference(ctx, {{.Const}}, "{{.Field.JSON}}", {{.Args}}); err != nil {
-			return {{$.Name}}{}, err
+			return {{$.Entity}}{}, err
 		}
 	}
 {{- else}}
 	if err := r.reference(ctx, {{.Const}}, "{{.Field.JSON}}", {{.Args}}); err != nil {
-		return {{$.Name}}{}, err
+		return {{$.Entity}}{}, err
 	}
 {{- end}}
 {{- end}}

@@ -199,6 +199,11 @@ SELECT 1
 FROM [users]
 WHERE [id] = @p1 AND [deleted_at] IS NULL`
 
+const keptOwnerIDQuery = `
+SELECT 1
+FROM [users]
+WHERE [id] = @p1 AND ([deleted_at] IS NULL OR EXISTS (SELECT 1 FROM [projects] WHERE [projects].[id] = @p2 AND [projects].[owner_id] = @p1 AND EXISTS (SELECT 1 FROM [orgs] WHERE [orgs].[id] = [projects].[org_id] AND [orgs].[deleted_at] IS NULL)))`
+
 const listOrgProjectsQuery = `
 SELECT
     [id],

@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The soft delete of an entity no longer clears the `ondelete=setnull` references to it. A soft-deleted row still exists, so the rows that reference it keep the reference, like a reply to a deleted message, until the row is really deleted and the foreign key clears it. Before, the delete ran `UPDATE <table> SET <column> = NULL` first and the reference was lost for good. An update may keep the reference a row already has, so `PUT` and `PATCH` of such a row still work, while a new reference to a deleted row still answers 422. `restrict` and `cascade` behave as before, and hard deletes are unchanged. If you relied on the references being cleared, clear them in the `Delete` method of your service. `repository_gen.go` and `queries_gen.go` are regenerated on the next build.
+
+### Fixed
+
+- The repository test of an entity whose first unique string field is optional, such as `StoragePath *string` with `unique`, no longer fails to compile with `cannot use &created.StoragePath (value of type **string) as *string value`. Its input fixture now gives that field a value, so the CRUD test still finds the row by it. `repository_gen_test.go` is regenerated on the next build.
+- A `belongs_to` field with `omit=update`, such as `ReplyToID *uuid.UUID` with `rel=belongs_to:Message,omit=update`, no longer breaks the generated repository with `in.ReplyToID undefined (type UpdateInput has no field or method ReplyToID)` when the entity it references uses `softdelete` or has an owner: `Update` checks only the references its input carries, and `Create` leaves out those with `omit=create`. In a workspace, the gRPC service had the same error for a reference to another service in `Update` and `Patch`. `repository_gen.go` and `grpc_gen.go` are regenerated on the next build.
+
 ## [0.8.1] - 2026-11-08
 
 ### Changed

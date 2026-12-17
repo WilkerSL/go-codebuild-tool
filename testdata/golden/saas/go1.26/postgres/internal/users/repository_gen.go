@@ -97,19 +97,6 @@ func (r *Repository) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (
 }
 
 func (r *Repository) Delete(ctx context.Context, id uuid.UUID) error {
-	return database.Atomic(ctx, r.db, func(db database.DBTX) error {
-		repo := &Repository{db: db}
-		if err := repo.exists(ctx, existsQuery, database.UUIDArg(id)); err != nil {
-			return err
-		}
-		if _, err := db.ExecContext(ctx, nullifyProjectsOwnerIDQuery, database.UUIDArg(id)); err != nil {
-			return fmt.Errorf("delete user: %w", err)
-		}
-		return repo.delete(ctx, id)
-	})
-}
-
-func (r *Repository) delete(ctx context.Context, id uuid.UUID) error {
 	res, err := r.db.ExecContext(ctx, deleteQuery, database.UUIDArg(id))
 	if err != nil {
 		if ce, ok := database.Constraint(err); ok && ce.Kind == database.ForeignKeyViolation {

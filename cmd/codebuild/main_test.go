@@ -430,10 +430,11 @@ func saasSmoke(t *testing.T, c client, dir string, env []string, method string) 
 	if updated["name"] != "Ann B" || updated["role"] != "admin" {
 		t.Fatalf("update = %v", updated)
 	}
-	project := c.expect("POST", "/projects", map[string]any{"orgId": orgID, "name": "Apollo", "budget": "10.5", "logo": "aGk="}, http.StatusCreated)
-	if project["priority"].(float64) != 3 || project["logo"] != "aGk=" || project["budget"] != "10.50" {
+	project := c.expect("POST", "/projects", map[string]any{"orgId": orgID, "ownerId": userID, "name": "Apollo", "budget": "10.5", "logo": "aGk="}, http.StatusCreated)
+	if project["priority"].(float64) != 3 || project["logo"] != "aGk=" || project["budget"] != "10.50" || project["ownerId"] != userID {
 		t.Fatalf("project = %v", project)
 	}
+	projectPath := "/projects/" + project["id"].(string)
 	c.expect("POST", "/projects", map[string]any{"orgId": orgID, "name": "Hermes", "budget": "0"}, http.StatusCreated)
 	c.expect("POST", "/projects", map[string]any{"orgId": orgID, "name": "Float", "budget": 10.5}, http.StatusBadRequest)
 	for _, budget := range []string{"-1", "1.234", "1e3", "", "123456789012345"} {
@@ -445,8 +446,19 @@ func saasSmoke(t *testing.T, c client, dir string, env []string, method string) 
 	c.expect("DELETE", "/users/"+userID+"/tags/"+tagID, nil, http.StatusNoContent)
 	c.expect("DELETE", "/users/"+userID, nil, http.StatusNoContent)
 	c.expect("GET", "/users/"+userID, nil, http.StatusNotFound)
+	// The soft-deleted user still exists: its projects keep their owner
+	// (ondelete=setnull) and stay editable, but no new row may reference it.
+	if kept := c.expect("GET", projectPath, nil, http.StatusOK); kept["ownerId"] != userID {
+		t.Fatalf("the delete of its owner changed the project: %v", kept)
+	}
+	if renamed := c.expect("PATCH", projectPath, map[string]any{"name": "Apollo 2"}, http.StatusOK); renamed["name"] != "Apollo 2" || renamed["ownerId"] != userID {
+		t.Fatalf("patch of a project whose owner is deleted = %v", renamed)
+	}
+	if fields := fieldErrors(c.expect("POST", "/projects", map[string]any{"orgId": orgID, "ownerId": userID, "name": "Orphan", "budget": "1"}, http.StatusUnprocessableEntity)); len(fields) != 1 || fields[0] != "ownerId" {
+		t.Fatalf("a project owned by a deleted user: fields %v", fields)
+	}
 	c.expect("DELETE", "/orgs/"+orgID, nil, http.StatusNoContent)
-	c.expect("GET", "/projects/"+project["id"].(string), nil, http.StatusNotFound)
+	c.expect("GET", projectPath, nil, http.StatusNotFound)
 	if page := c.expect("GET", "/projects?orgId="+orgID, nil, http.StatusOK); page["total"].(float64) != 0 {
 		t.Fatalf("projects of a deleted org are still listed: %v", page)
 	}

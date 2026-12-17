@@ -105,6 +105,8 @@ func newDomainView(pv *projectView, d dialect.Dialect, m *schema.Model, e *schem
 		dv.DeleteArgs = queryArgs(*q.Delete, "")
 	}
 	dv.SelectAfterArgs = dv.GetArgs
+	dv.CreateRefChecks = refChecks{Entity: e.Name}
+	dv.UpdateRefChecks = refChecks{Entity: e.Name}
 	if !e.ReadOnly {
 		for _, fv := range dv.Fields {
 			f := fv.F
@@ -132,19 +134,25 @@ func newDomainView(pv *projectView, d dialect.Dialect, m *schema.Model, e *schem
 			if f.Nullable {
 				value = "*" + value
 			}
-			add(ref.Const, rq)
 			ref.Args = queryArgs(rq, value)
-			dv.RefChecks = append(dv.RefChecks, ref)
+			if f.InCreate() {
+				add(ref.Const, rq)
+				dv.CreateRefChecks.Checks = append(dv.CreateRefChecks.Checks, ref)
+			}
+			if f.InUpdate() {
+				if f.Ref.OnDelete == schema.OnDeleteSetNull && len(dialect.Visible(d, target, false)) > 0 {
+					rq = dialect.KeptReferenceQuery(d, e, f, dv.Owned && target.ScopeOwner() != nil)
+					ref.Const = "kept" + f.Name + "Query"
+					ref.Args = queryArgs(rq, value)
+				}
+				add(ref.Const, rq)
+				dv.UpdateRefChecks.Checks = append(dv.UpdateRefChecks.Checks, ref)
+			}
 		}
 		for _, rule := range dialect.SoftDeleteRules(d, m, e) {
-			action := "nullify"
-			if rule.Restrict {
-				action = "restrict"
-				dv.HasRestrict = true
-			}
-			name := action + naming.Pascal(rule.Child.Table) + rule.Field.Name + "Query"
+			name := "restrict" + naming.Pascal(rule.Child.Table) + rule.Field.Name + "Query"
 			add(name, rule.Query)
-			dv.DeleteRules = append(dv.DeleteRules, deleteRule{Restrict: rule.Restrict, Const: name, Args: queryArgs(rule.Query, "")})
+			dv.DeleteRules = append(dv.DeleteRules, deleteRule{Const: name, Args: queryArgs(rule.Query, "")})
 		}
 	}
 
@@ -401,6 +409,14 @@ func buildTestPlan(dv *domainView, d dialect.Dialect, m *schema.Model) {
 		return "fixture" + x.Name + "(t, ctx, db, " + owner + ")"
 	}
 	rows.owner = func() string { return ownerFixture }
+	// The CRUD test lists by a unique string field. Input fixtures leave
+	// optional fields unset, so an optional one gets a value of its own below.
+	for _, fv := range dv.Fields {
+		if f := fv.F; f.Unique && f.Filterable() && f.Kind == schema.KindString && (!f.Nullable || (f.Ref == nil && len(f.Enum) == 0 && f.InCreate())) {
+			dv.ListFilterField = fv
+			break
+		}
+	}
 	imports := map[string]bool{}
 	for _, x := range order {
 		h := &helperView{
@@ -433,6 +449,8 @@ func buildTestPlan(dv *domainView, d dialect.Dialect, m *schema.Model) {
 				}
 				h.Parents = append(h.Parents, parentRef{Var: v, Call: call(parent, owner)})
 				h.Fields = append(h.Fields, fmt.Sprintf("%s: %s.%s,", f.Name, v, parent.PK().Name))
+			case f.Nullable && dv.ListFilterField != nil && f == dv.ListFilterField.F:
+				h.Fields = append(h.Fields, fmt.Sprintf("%s: %s,", f.InputName(), wrapNullable(f, validValue(f, h.Qualifier, true))))
 			case f.Ref != nil || f.Nullable:
 			default:
 				h.Fields = append(h.Fields, fmt.Sprintf("%s: %s,", f.InputName(), validValue(f, h.Qualifier, f.Unique || f.PK)))
@@ -476,9 +494,6 @@ func buildTestPlan(dv *domainView, d dialect.Dialect, m *schema.Model) {
 		}
 		if dv.MissingRefField == nil && f.Ref != nil && !f.Nullable && f.InCreate() && !f.External(e) {
 			dv.MissingRefField = fv
-		}
-		if dv.ListFilterField == nil && f.Unique && f.Filterable() && f.Kind == schema.KindString {
-			dv.ListFilterField = fv
 		}
 	}
 	dv.MissingRefNamed = dv.Dialect.NamedFKErrors || len(e.BelongsTo()) == 1
