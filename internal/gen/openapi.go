@@ -602,7 +602,7 @@ func (d *openAPIDoc) domainPaths(dv *domainView) {
 			respond("204", object{}.set("description", "Deleted.")).
 			problems("BadRequest", "NotFound", "Error").
 			guard(guarded, e.Policy(schema.OpDelete))
-		if dv.HasRestrict {
+		if len(dv.DeleteRules) > 0 {
 			del.problems("Conflict")
 		}
 		d.addOperation(dv.ItemPath, "DELETE", del.build())

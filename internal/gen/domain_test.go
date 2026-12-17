@@ -163,3 +163,31 @@ func TestOmittedRemoteReferencesAreLeftOutOfTheirOperation(t *testing.T) {
 		}
 	}
 }
+
+func TestSoftDeleteKeepsSetNullReferences(t *testing.T) {
+	specs := maps.Clone(messageSpecs)
+	specs["attachments"] = `type Attachment struct {
+	ID        uuid.UUID 'gen:"pk,auto"'
+	MessageID uuid.UUID 'gen:"rel=belongs_to:Message"'
+}`
+	for _, name := range dialect.Names() {
+		if name == "sqlserver" {
+			continue // SQL Server rejects the self-referencing setnull keys of these specs.
+		}
+		t.Run(name, func(t *testing.T) {
+			files := generateSpecs(t, name, specs)
+			queries := files["internal/messages/queries_gen.go"]
+			repo := files["internal/messages/repository_gen.go"]
+			if strings.Contains(queries, "= NULL") {
+				t.Errorf("the soft delete of a message clears the references to it:\n%s", queries)
+			}
+			if body := funcBody(t, repo, "func (r *Repository) Delete("); !strings.Contains(body, "restrictAttachmentsMessageIDQuery") {
+				t.Errorf("the soft delete of a message no longer counts the attachments that restrict it:\n%s", body)
+			}
+			body := funcBody(t, repo, "func (r *Repository) Update(")
+			if !strings.Contains(body, "r.reference(ctx, keptForwardedFromIDQuery,") || !strings.Contains(queries, "const keptForwardedFromIDQuery") {
+				t.Errorf("an update cannot keep the reference a message already has to a deleted one:\n%s", body)
+			}
+		})
+	}
+}

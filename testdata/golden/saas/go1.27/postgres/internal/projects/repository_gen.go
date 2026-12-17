@@ -90,7 +90,7 @@ func (r *Repository) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (
 		return Project{}, err
 	}
 	if in.OwnerID != nil {
-		if err := r.reference(ctx, userExistsQuery, "ownerId", database.UUIDArg(*in.OwnerID)); err != nil {
+		if err := r.reference(ctx, keptOwnerIDQuery, "ownerId", database.UUIDArg(*in.OwnerID), database.UUIDArg(id)); err != nil {
 			return Project{}, err
 		}
 	}

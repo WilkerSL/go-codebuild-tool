@@ -134,24 +134,25 @@ func newDomainView(pv *projectView, d dialect.Dialect, m *schema.Model, e *schem
 			if f.Nullable {
 				value = "*" + value
 			}
-			add(ref.Const, rq)
 			ref.Args = queryArgs(rq, value)
 			if f.InCreate() {
+				add(ref.Const, rq)
 				dv.CreateRefChecks.Checks = append(dv.CreateRefChecks.Checks, ref)
 			}
 			if f.InUpdate() {
+				if f.Ref.OnDelete == schema.OnDeleteSetNull && len(dialect.Visible(d, target, false)) > 0 {
+					rq = dialect.KeptReferenceQuery(d, e, f, dv.Owned && target.ScopeOwner() != nil)
+					ref.Const = "kept" + f.Name + "Query"
+					ref.Args = queryArgs(rq, value)
+				}
+				add(ref.Const, rq)
 				dv.UpdateRefChecks.Checks = append(dv.UpdateRefChecks.Checks, ref)
 			}
 		}
 		for _, rule := range dialect.SoftDeleteRules(d, m, e) {
-			action := "nullify"
-			if rule.Restrict {
-				action = "restrict"
-				dv.HasRestrict = true
-			}
-			name := action + naming.Pascal(rule.Child.Table) + rule.Field.Name + "Query"
+			name := "restrict" + naming.Pascal(rule.Child.Table) + rule.Field.Name + "Query"
 			add(name, rule.Query)
-			dv.DeleteRules = append(dv.DeleteRules, deleteRule{Restrict: rule.Restrict, Const: name, Args: queryArgs(rule.Query, "")})
+			dv.DeleteRules = append(dv.DeleteRules, deleteRule{Const: name, Args: queryArgs(rule.Query, "")})
 		}
 	}
 

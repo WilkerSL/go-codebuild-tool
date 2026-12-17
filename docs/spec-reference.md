@@ -93,7 +93,7 @@ Rules:
 
 - Syntax: `softdelete`
 - Applies to: entity (`_ struct{}`)
-- Effect: Adds a nullable `deleted_at` column. DELETE sets it instead of removing the row, reads ignore deleted rows and unique indexes only consider live rows where the dialect supports partial indexes. Foreign keys pointing at the entity keep their meaning: `restrict` refuses the delete with HTTP 409 while live rows reference it, `setnull` clears the references and `cascade` hides the referencing rows, and their own cascading children, from every query. Creating or updating a row that references a deleted one answers 422.
+- Effect: Adds a nullable `deleted_at` column. DELETE sets it instead of removing the row, reads ignore deleted rows and unique indexes only consider live rows where the dialect supports partial indexes. A deleted row still exists, so foreign keys pointing at the entity act as follows: `restrict` refuses the delete with HTTP 409 while live rows reference it, `cascade` hides the referencing rows, and their own cascading children, from every query, and `setnull` references keep their value, like a reply to a deleted message, until the row is really deleted. Creating a row that references a deleted one, or changing a reference to one, answers 422; an update may keep the reference the row already has.
 - Example: `_ struct{} `gen:"softdelete"``
 - Common error: Declaring a `DeletedAt` field together with softdelete fails with duplicate_column: the column is added automatically.
 
@@ -279,7 +279,7 @@ Rules:
 
 - Syntax: `ondelete=restrict|cascade|setnull`
 - Applies to: fields with `rel=belongs_to`
-- Effect: Foreign key action when the referenced row is deleted. Defaults to `restrict`, which turns the parent delete into HTTP 409. `setnull` requires a pointer field.
+- Effect: Foreign key action when the referenced row is deleted. Defaults to `restrict`, which turns the parent delete into HTTP 409. `setnull` requires a pointer field. When the referenced entity has `softdelete`, its delete keeps `setnull` references (see `softdelete`).
 - Example: `OrgID uuid.UUID `gen:"rel=belongs_to:Org,ondelete=cascade"``
 - Common error: `ondelete=setnull` on a non-pointer field fails with invalid_combination.
 

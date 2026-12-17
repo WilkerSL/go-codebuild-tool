@@ -171,20 +171,13 @@ func (r *Repository) Delete(ctx context.Context, {{.OwnerParam}}id {{.PK.BaseTyp
 			return err
 		}
 {{- range .DeleteRules}}
-{{- if .Restrict}}
 		if err := repo.referenced(ctx, {{.Const}}, {{.Args}}); err != nil {
 			return err
 		}
-{{- else}}
-		if _, err := db.ExecContext(ctx, {{.Const}}, {{.Args}}); err != nil {
-			return fmt.Errorf("delete {{$.Noun}}: %w", err)
-		}
-{{- end}}
 {{- end}}
 		return repo.delete(ctx, {{.OwnerArg}}id)
 	})
 }
-{{- if .HasRestrict}}
 
 func (r *Repository) referenced(ctx context.Context, query string, args ...any) error {
 	var n int64
@@ -196,7 +189,6 @@ func (r *Repository) referenced(ctx context.Context, query string, args ...any) 
 	}
 	return nil
 }
-{{- end}}
 
 func (r *Repository) delete(ctx context.Context, {{.OwnerParam}}id {{.PK.BaseType}}) error {
 {{- end}}

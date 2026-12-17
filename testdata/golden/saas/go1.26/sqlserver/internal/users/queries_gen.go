@@ -168,11 +168,6 @@ SELECT 1
 FROM [orgs]
 WHERE [id] = @p1 AND [deleted_at] IS NULL`
 
-const nullifyProjectsOwnerIDQuery = `
-UPDATE [projects]
-SET [owner_id] = NULL
-WHERE [owner_id] = @p1`
-
 const listOrgUsersQuery = `
 SELECT
     [id],

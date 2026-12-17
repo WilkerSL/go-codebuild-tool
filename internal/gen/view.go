@@ -313,13 +313,13 @@ type domainView struct {
 	UpdateRefChecks  refChecks
 	RowFixtures      []*rowFixture
 	DeleteRules      []deleteRule
-	HasRestrict      bool
 }
 
+// deleteRule counts the live rows whose ondelete=restrict reference blocks a
+// soft delete.
 type deleteRule struct {
-	Restrict bool
-	Const    string
-	Args     string
+	Const string
+	Args  string
 }
 
 type refCheck struct {

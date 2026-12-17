@@ -113,6 +113,10 @@ const userExistsQuery = "SELECT 1\n" +
 	"FROM `users`\n" +
 	"WHERE `id` = ? AND `deleted_at` IS NULL"
 
+const keptOwnerIDQuery = "SELECT 1\n" +
+	"FROM `users`\n" +
+	"WHERE `id` = ? AND (`deleted_at` IS NULL OR EXISTS (SELECT 1 FROM `projects` WHERE `projects`.`id` = ? AND `projects`.`owner_id` = ? AND EXISTS (SELECT 1 FROM `orgs` WHERE `orgs`.`id` = `projects`.`org_id` AND `orgs`.`deleted_at` IS NULL)))"
+
 const listOrgProjectsQuery = "SELECT\n" +
 	"    `id`,\n" +
 	"    `org_id`,\n" +
