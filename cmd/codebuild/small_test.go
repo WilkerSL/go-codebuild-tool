@@ -31,6 +31,21 @@ var referenceSpecs = map[string]string{
 	StoragePath *string   'gen:"max=500,unique"'
 }
 `),
+	"threads.go": uuidSpec(`type Thread struct {
+	_     struct{}  'gen:"softdelete"'
+	ID    uuid.UUID 'gen:"pk,auto"'
+	Title string    'gen:"required,notempty,max=120"'
+}
+`),
+	"messages.go": uuidSpec(`type Message struct {
+	_               struct{}   'gen:"softdelete"'
+	ID              uuid.UUID  'gen:"pk,auto"'
+	ThreadID        uuid.UUID  'gen:"rel=belongs_to:Thread,ondelete=cascade,omit=update"'
+	ReplyToID       *uuid.UUID 'gen:"rel=belongs_to:Message,ondelete=setnull,omit=update"'
+	ForwardedFromID *uuid.UUID 'gen:"rel=belongs_to:Message,ondelete=setnull,omit=create"'
+	Body            string     'gen:"required,notempty,max=2000"'
+}
+`),
 }
 
 // The golden projects all have routes that write; these are the projects at

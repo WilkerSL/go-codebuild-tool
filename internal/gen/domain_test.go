@@ -1,13 +1,17 @@
 package gen
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/WilkerSL/go-codebuild-tool/internal/contract"
 	"github.com/WilkerSL/go-codebuild-tool/internal/dialect"
 	"github.com/WilkerSL/go-codebuild-tool/internal/goversion"
+	"github.com/WilkerSL/go-codebuild-tool/internal/naming"
+	"github.com/WilkerSL/go-codebuild-tool/internal/schema"
 	"github.com/WilkerSL/go-codebuild-tool/internal/spec"
 )
 
@@ -71,5 +75,91 @@ func TestOptionalUniqueFieldIsSetForTheFilteredList(t *testing.T) {
 	}
 	if crud := funcBody(t, src, "func TestRepositoryCRUD("); !strings.Contains(crud, "files.ListParams{Limit: 10, StoragePath: created.StoragePath}") {
 		t.Errorf("the CRUD test does not list by the optional unique field as a *string:\n%s", crud)
+	}
+}
+
+// messageSpecs are threads of soft-deleted messages whose references are left
+// out of the create or the update input, as a pointer and as a value.
+var messageSpecs = map[string]string{
+	"threads": `type Thread struct {
+	_     struct{}  'gen:"softdelete"'
+	ID    uuid.UUID 'gen:"pk,auto"'
+	Title string    'gen:"required,notempty,max=120"'
+}`,
+	"messages": `type Message struct {
+	_               struct{}   'gen:"softdelete"'
+	ID              uuid.UUID  'gen:"pk,auto"'
+	ThreadID        uuid.UUID  'gen:"rel=belongs_to:Thread,ondelete=cascade,omit=update"'
+	ReplyToID       *uuid.UUID 'gen:"rel=belongs_to:Message,ondelete=setnull,omit=update"'
+	ForwardedFromID *uuid.UUID 'gen:"rel=belongs_to:Message,ondelete=setnull,omit=create"'
+	Body            string     'gen:"required,notempty,max=2000"'
+}`,
+}
+
+func TestOmittedReferencesAreLeftOutOfTheirOperation(t *testing.T) {
+	files := generateSpecs(t, "postgres", messageSpecs)
+	repo := files["internal/messages/repository_gen.go"]
+	dto := files["internal/messages/dto_gen.go"]
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal([]byte(files[OpenAPIPath]), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []struct {
+		signature, input, schema string
+		in, out                  []string
+	}{
+		{"func (r *Repository) Create(", "type CreateInput struct {", "MessageCreate", []string{"ThreadID", "ReplyToID"}, []string{"ForwardedFromID"}},
+		{"func (r *Repository) Update(", "type UpdateInput struct {", "MessageUpdate", []string{"ForwardedFromID"}, []string{"ThreadID", "ReplyToID"}},
+	} {
+		body := funcBody(t, repo, op.signature)
+		input := funcBody(t, dto, op.input)
+		properties := doc.Components.Schemas[op.schema].Properties
+		for _, name := range op.in {
+			if !strings.Contains(body, "in."+name) || !strings.Contains(input, name) || properties[naming.LowerCamel(name)] == nil {
+				t.Errorf("%s does not check, take or document %s:\n%s", op.signature, name, body)
+			}
+		}
+		for _, name := range op.out {
+			if strings.Contains(body, "in."+name) || strings.Contains(input, name) || properties[naming.LowerCamel(name)] != nil {
+				t.Errorf("%s checks, takes or documents %s, which its input leaves out:\n%s", op.signature, name, body)
+			}
+		}
+	}
+}
+
+func TestOmittedRemoteReferencesAreLeftOutOfTheirOperation(t *testing.T) {
+	opts := specOptions(t, "shop", "example.com/shop", func(s *spec.Source) {
+		s.Content = []byte(strings.Replace(string(s.Content), `gen:"rel=belongs_to:Product"`, `gen:"rel=belongs_to:Product,omit=update"`, 1))
+	})
+	migrations := map[string]bool{}
+	for name := range schema.BuildDatabases(opts.Model) {
+		migrations[name] = true
+	}
+	ws, err := GenerateWorkspace(WorkspaceOptions{
+		Module: opts.Module, GoVersion: opts.GoVersion, Caps: opts.Caps, Dialect: opts.Dialect, Model: opts.Model,
+		Pagination: opts.Pagination, Contracts: contract.Build(opts.Module, opts.Model, nil), Migrations: migrations,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var src string
+	for _, f := range ws.Files {
+		if f.Path == "services/billing/internal/invoiceitems/grpc_gen.go" {
+			src = string(f.Content)
+		}
+	}
+	if body := funcBody(t, src, "func (s *GRPCServer) Create("); !strings.Contains(body, "in.ProductID") {
+		t.Errorf("Create does not check the product:\n%s", body)
+	}
+	for _, signature := range []string{"func (s *GRPCServer) Update(", "func (s *GRPCServer) Patch("} {
+		if body := funcBody(t, src, signature); strings.Contains(body, "in.ProductID") {
+			t.Errorf("%s checks the product, which its input leaves out:\n%s", signature, body)
+		}
 	}
 }

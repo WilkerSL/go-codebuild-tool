@@ -105,6 +105,8 @@ func newDomainView(pv *projectView, d dialect.Dialect, m *schema.Model, e *schem
 		dv.DeleteArgs = queryArgs(*q.Delete, "")
 	}
 	dv.SelectAfterArgs = dv.GetArgs
+	dv.CreateRefChecks = refChecks{Entity: e.Name}
+	dv.UpdateRefChecks = refChecks{Entity: e.Name}
 	if !e.ReadOnly {
 		for _, fv := range dv.Fields {
 			f := fv.F
@@ -134,7 +136,12 @@ func newDomainView(pv *projectView, d dialect.Dialect, m *schema.Model, e *schem
 			}
 			add(ref.Const, rq)
 			ref.Args = queryArgs(rq, value)
-			dv.RefChecks = append(dv.RefChecks, ref)
+			if f.InCreate() {
+				dv.CreateRefChecks.Checks = append(dv.CreateRefChecks.Checks, ref)
+			}
+			if f.InUpdate() {
+				dv.UpdateRefChecks.Checks = append(dv.UpdateRefChecks.Checks, ref)
+			}
 		}
 		for _, rule := range dialect.SoftDeleteRules(d, m, e) {
 			action := "nullify"

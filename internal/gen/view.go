@@ -309,7 +309,8 @@ type domainView struct {
 	TestOwnerSuffix  string
 	InputOwnerSuffix string
 	MissingOwner     string
-	RefChecks        []refCheck
+	CreateRefChecks  refChecks
+	UpdateRefChecks  refChecks
 	RowFixtures      []*rowFixture
 	DeleteRules      []deleteRule
 	HasRestrict      bool
@@ -325,6 +326,14 @@ type refCheck struct {
 	Field *fieldView
 	Const string
 	Args  string
+}
+
+// refChecks are the references that Create or Update checks: only the fields
+// of its input, since omit= can leave a reference out of one of them. Entity
+// names the type the method returns.
+type refChecks struct {
+	Entity string
+	Checks []refCheck
 }
 
 func goBase(k schema.Kind) string {

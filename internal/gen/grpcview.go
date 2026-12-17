@@ -72,7 +72,8 @@ type grpcView struct {
 	PatchFrom    string
 	PatchIDParse string
 	ListFrom     string
-	Checks       []remoteCheck
+	CreateChecks []remoteCheck
+	UpdateChecks []remoteCheck
 	Peers        []*peerClient
 	PeerImports  []goImport
 	Relations    []*grpcRelation
@@ -287,7 +288,7 @@ func newGRPCView(dv *domainView, m *schema.Model, file *contract.File, enabled b
 		if f.Nullable {
 			value = "*" + value
 		}
-		gv.Checks = append(gv.Checks, remoteCheck{
+		check := remoteCheck{
 			Client:   pc.Field,
 			Alias:    pc.Alias,
 			Request:  f.Ref.Target.Name + "ExistsRequest",
@@ -295,7 +296,13 @@ func newGRPCView(dv *domainView, m *schema.Model, file *contract.File, enabled b
 			JSON:     f.JSON,
 			Value:    idProto(f.Ref.Target.PK(), value),
 			Nullable: f.Nullable,
-		})
+		}
+		if f.InCreate() {
+			gv.CreateChecks = append(gv.CreateChecks, check)
+		}
+		if f.InUpdate() {
+			gv.UpdateChecks = append(gv.UpdateChecks, check)
+		}
 	}
 	for _, rv := range dv.Relations {
 		if !dv.Routes {
